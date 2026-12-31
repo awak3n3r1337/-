@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="96" fill="#0F172A"/>
+  <!-- Subtle drafting grid -->
+  <g stroke="#1E293B" stroke-width="2">
+    <line x1="128" y1="0" x2="128" y2="512"/>
+    <line x1="256" y1="0" x2="256" y2="512"/>
+    <line x1="384" y1="0" x2="384" y2="512"/>
+    <line x1="0" y1="128" x2="512" y2="128"/>
+    <line x1="0" y1="256" x2="512" y2="256"/>
+    <line x1="0" y1="384" x2="512" y2="384"/>
+  </g>
+  <!-- PC Footing base -->
+  <rect x="76" y="338" width="360" height="68" rx="6" fill="#94A3B8" stroke="#F8FAFC" stroke-width="8"/>
+  <!-- RC Footing -->
+  <rect x="116" y="218" width="280" height="120" rx="6" fill="#1D4ED8" stroke="#F8FAFC" stroke-width="8"/>
+  <!-- Column neck -->
+  <rect x="206" y="102" width="100" height="116" rx="4" fill="#E2E8F0" stroke="#F8FAFC" stroke-width="8"/>
+  <!-- Rebar cage U-shape -->
+  <path d="M 146 248 L 146 308 L 366 308 L 366 248" fill="none" stroke="#F59E0B" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Perpendicular rebar dots -->
+  <circle cx="190" cy="288" r="8" fill="#FDE68A"/>
+  <circle cx="256" cy="288" r="8" fill="#FDE68A"/>
+  <circle cx="322" cy="288" r="8" fill="#FDE68A"/>
+  <!-- Column starter dowels -->
+  <line x1="230" y1="124" x2="230" y2="294" stroke="#0F172A" stroke-width="10" stroke-linecap="round"/>
+  <line x1="282" y1="124" x2="282" y2="294" stroke="#0F172A" stroke-width="10" stroke-linecap="round"/>
+</svg>

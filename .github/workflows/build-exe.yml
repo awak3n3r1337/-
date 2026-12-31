@@ -1,0 +1,39 @@
+name: Build Windows EXE
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+jobs:
+  build-windows-exe:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install project dependencies
+        run: npm install
+
+      - name: Build web assets with relative paths
+        run: npx vite build --base=./
+
+      - name: Install Electron packager
+        run: npm install --no-save electron electron-builder
+
+      - name: Package portable Windows EXE
+        run: npx electron-builder --config electron-builder.json --win portable --publish never
+
+      - name: Upload EXE artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FootingCalculator-Windows-EXE
+          path: release/*.exe
+          if-no-files-found: error

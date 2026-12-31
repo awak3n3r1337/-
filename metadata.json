@@ -1,0 +1,6 @@
+{
+  "name": "حاسبة القواعد الهندسية",
+  "description": "آلة حاسبة هندسية لحساب أبعاد ومساحة وسمك وكميات خرسانة القواعد العادية والمسلحة، وحساب حجم ووزن حديد التسليح، مع رسم هندسي تفصيلي للمسقط الأفقي والقطاع الرأسي.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

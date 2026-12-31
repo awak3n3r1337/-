@@ -1,0 +1,27 @@
+{
+  "appId": "com.footingcalculator.desktop",
+  "productName": "FootingCalculator",
+  "directories": {
+    "output": "release"
+  },
+  "files": [
+    "dist/**/*",
+    "electron/**/*",
+    "public/pwa-512x512.png"
+  ],
+  "extraMetadata": {
+    "main": "electron/main.cjs"
+  },
+  "win": {
+    "target": [
+      {
+        "target": "portable",
+        "arch": ["x64"]
+      }
+    ],
+    "icon": "public/pwa-512x512.png"
+  },
+  "portable": {
+    "artifactName": "FootingCalculator-Portable.exe"
+  }
+}
