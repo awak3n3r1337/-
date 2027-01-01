@@ -1,189 +1,167 @@
-import { ArrowUpRight, Download, Trash2 } from 'lucide-react';
-import { DESIGN_CODES } from '../config/designCodes';
+import { Download, FolderOpen, Trash2 } from 'lucide-react';
 import { SavedFootingEntry } from '../types/footing';
 import { formatNum } from '../utils/calculations';
+import { AppLang, TEXT } from '../utils/i18n';
 
 interface SavedScheduleProps {
   entries: SavedFootingEntry[];
-  onLoadEntry: (entry: SavedFootingEntry) => void;
-  onDeleteEntry: (id: string) => void;
+  lang: AppLang;
+  onLoad: (entry: SavedFootingEntry) => void;
+  onDelete: (id: string) => void;
   onClearAll: () => void;
 }
 
-export function SavedSchedule({ entries, onLoadEntry, onDeleteEntry, onClearAll }: SavedScheduleProps) {
+export function SavedSchedule({ entries, lang, onLoad, onDelete, onClearAll }: SavedScheduleProps) {
+  const t = TEXT[lang];
+
   const totals = entries.reduce(
-    (acc, item) => ({
-      count: acc.count + item.summary.quantity,
-      pcVol: acc.pcVol + item.summary.totalPcVolumeAll,
-      rcVol: acc.rcVol + item.summary.totalRcVolumeAll,
-      steelVolM3: acc.steelVolM3 + item.summary.totalSteelVolumeM3All,
-      steelKg: acc.steelKg + item.summary.totalSteelWeightKgAll,
+    (acc, e) => ({
+      qty: acc.qty + (e.summary.quantity || 0),
+      rep: acc.rep + (e.summary.totalReplacementVolumeAll || 0),
+      pc: acc.pc + (e.summary.totalPcVolumeAll || 0),
+      rc: acc.rc + (e.summary.totalRcVolumeAll || 0),
+      steel: acc.steel + (e.summary.totalSteelWeightKgAll || 0),
     }),
-    { count: 0, pcVol: 0, rcVol: 0, steelVolM3: 0, steelKg: 0 }
+    { qty: 0, rep: 0, pc: 0, rc: 0, steel: 0 }
   );
 
-  const handleExportCsv = () => {
-    if (entries.length === 0) return;
-    const headers = [
-      'الرمز',
-      'العناصر',
-      'الكود',
-      'العدد',
-      'أبعاد العادية (م)',
-      'سمك العادية (م)',
-      'مساحة العادية (م²)',
-      'أبعاد المسلحة (م)',
-      'سمك المسلحة (م)',
-      'مساحة المسلحة (م²)',
-      'التسليح',
-      'إجمالي خرسانة عادية (م³)',
-      'إجمالي خرسانة مسلحة (م³)',
-      'إجمالي حجم الحديد (م³)',
-      'إجمالي وزن الحديد (كجم)',
-    ];
-
-    const rows = entries.map((e) => {
-      const s = e.summary;
-      const codeName = DESIGN_CODES[s.designCode || 'ECP203'].shortName;
-      const hasPc = s.pcArea > 0;
-      const hasRc = s.rcArea > 0;
-      return [
-        s.name,
-        s.elementsText || 'عادية + مسلحة + عمود',
-        codeName,
-        s.quantity,
-        hasPc ? `${formatNum(s.pcLength, 2)}x${formatNum(s.pcWidth, 2)}` : '-',
-        hasPc ? formatNum(s.pcThickness, 2) : '-',
-        hasPc ? formatNum(s.pcArea, 2) : '-',
-        hasRc ? `${formatNum(s.rcLength, 2)}x${formatNum(s.rcWidth, 2)}` : '-',
-        hasRc ? formatNum(s.rcThickness, 2) : '-',
-        hasRc ? formatNum(s.rcArea, 2) : '-',
-        hasRc ? `${s.mainSpecText} / ${s.secondarySpecText}` : '-',
-        formatNum(s.totalPcVolumeAll, 3),
-        formatNum(s.totalRcVolumeAll, 3),
-        formatNum(s.totalSteelVolumeM3All, 5),
-        formatNum(s.totalSteelWeightKgAll, 2),
-      ];
-    });
-
+  const exportCsv = () => {
+    const header =
+      lang === 'en'
+        ? ['Footing ID', 'Code', 'Elements', 'Qty', 'Replacement (m3)', 'PC (m3)', 'RC (m3)', 'Steel (kg)']
+        : ['الرمز', 'الكود', 'العناصر', 'العدد', 'الإحلال (م³)', 'العادية (م³)', 'المسلحة (م³)', 'الحديد (كجم)'];
+    const rows = entries.map((e) => [
+      e.summary.name,
+      e.summary.designCode || 'ECP203',
+      e.summary.elementsText || '',
+      String(e.summary.quantity),
+      (e.summary.totalReplacementVolumeAll || 0).toFixed(3),
+      e.summary.totalPcVolumeAll.toFixed(3),
+      e.summary.totalRcVolumeAll.toFixed(3),
+      e.summary.totalSteelWeightKgAll.toFixed(1),
+    ]);
     rows.push([
-      'الإجمالي الكلي', '-', '-', totals.count,
-      '-', '-', '-', '-', '-', '-', '-',
-      formatNum(totals.pcVol, 3),
-      formatNum(totals.rcVol, 3),
-      formatNum(totals.steelVolM3, 5),
-      formatNum(totals.steelKg, 2),
+      t.grandTotal,
+      '',
+      '',
+      String(totals.qty),
+      totals.rep.toFixed(3),
+      totals.pc.toFixed(3),
+      totals.rc.toFixed(3),
+      totals.steel.toFixed(1),
     ]);
 
-    const csvContent =
-      '\uFEFF' +
-      [headers, ...rows]
-        .map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','))
-        .join('\n');
-
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const csv = '\uFEFF' + [header, ...rows].map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\r\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'footings-schedule.csv';
+    a.download = lang === 'en' ? 'footings-schedule.csv' : 'جدول-حصر-القواعد.csv';
     a.click();
     URL.revokeObjectURL(url);
   };
 
   return (
-    <section id="schedule-section" className="bg-white border border-slate-200 rounded-lg overflow-hidden print-break-inside-avoid">
-      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-b border-slate-200 bg-[#F8FAFC]">
-        <div className="flex items-center gap-2.5">
-          <h2 className="text-sm font-bold text-slate-900">جدول حصر القواعد المحفوظة</h2>
-          <span className="text-xs text-slate-500">
-            {entries.length === 0 ? 'فارغ حالياً' : `${entries.length} نموذج · ${totals.count} قاعدة`}
-          </span>
-        </div>
+    <section id="schedule" className="bg-white border border-[#D4DCE6] rounded-lg overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-[#E2E8F0] bg-[#F8FAFC]">
+        <h2 className="text-sm font-bold text-slate-900">
+          {t.scheduleTitle}
+          {entries.length > 0 && (
+            <span className="ms-2 font-mono text-xs font-normal text-slate-500">({entries.length})</span>
+          )}
+        </h2>
 
         {entries.length > 0 && (
           <div className="flex items-center gap-2 no-print">
-            <button type="button" onClick={handleExportCsv} className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer">
+            <button
+              type="button"
+              onClick={exportCsv}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-[#CBD5E1] rounded-md hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
+            >
               <Download className="w-3.5 h-3.5" />
-              تصدير جدول Excel (CSV)
+              {t.exportCsv}
             </button>
-            <button type="button" onClick={onClearAll} className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-rose-700 bg-white border border-rose-200 rounded-md hover:bg-rose-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer">
+            <button
+              type="button"
+              onClick={onClearAll}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-red-700 bg-white border border-red-200 rounded-md hover:bg-red-50 transition-colors cursor-pointer whitespace-nowrap"
+            >
               <Trash2 className="w-3.5 h-3.5" />
-              مسح الكل
+              {t.clearAll}
             </button>
           </div>
         )}
       </div>
 
       {entries.length === 0 ? (
-        <div className="px-6 py-8 text-center text-xs text-slate-500">
-          اضغط «إضافة للحصر» من الشريط العلوي لتسجيل نماذج القواعد (عادية فقط أو عادية + مسلحة أو مع عمود) وتجميع الإجماليات.
-        </div>
+        <div className="px-4 py-8 text-center text-xs text-slate-500">{t.emptySchedule}</div>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full text-sm text-right border-collapse">
+          <table className="w-full text-xs border-collapse min-w-[720px]">
             <thead>
-              <tr className="border-b border-slate-200 text-xs text-slate-500 bg-slate-50/70">
-                <th className="py-2.5 px-4 font-semibold">الرمز</th>
-                <th className="py-2.5 px-3 font-semibold">العناصر</th>
-                <th className="py-2.5 px-3 font-semibold">الكود</th>
-                <th className="py-2.5 px-3 font-semibold">العدد</th>
-                <th className="py-2.5 px-3 font-semibold">العادية</th>
-                <th className="py-2.5 px-3 font-semibold">المسلحة</th>
-                <th className="py-2.5 px-3 font-semibold">عادية (م³)</th>
-                <th className="py-2.5 px-3 font-semibold">مسلحة (م³)</th>
-                <th className="py-2.5 px-3 font-semibold">حديد (كجم)</th>
-                <th className="py-2.5 px-4 font-semibold no-print">إجراء</th>
+              <tr className="border-b border-[#E2E8F0] text-slate-500 text-[11px]">
+                <th className="text-start font-semibold py-2.5 px-4">{t.footingId}</th>
+                <th className="text-start font-semibold py-2.5 px-3">{t.elementsCol}</th>
+                <th className="text-start font-semibold py-2.5 px-3">{t.codeCol}</th>
+                <th className="text-start font-semibold py-2.5 px-3">{t.qtyCol}</th>
+                <th className="text-start font-semibold py-2.5 px-3">{t.repCol}</th>
+                <th className="text-start font-semibold py-2.5 px-3">{t.pcVolCol}</th>
+                <th className="text-start font-semibold py-2.5 px-3">{t.rcVolCol}</th>
+                <th className="text-start font-semibold py-2.5 px-3">{t.steelCol}</th>
+                <th className="text-center font-semibold py-2.5 px-4 no-print">{t.actionCol}</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
-              {entries.map((entry) => {
-                const s = entry.summary;
-                const codeLabel = DESIGN_CODES[s.designCode || 'ECP203'].shortName;
-                const hasPc = s.pcArea > 0;
-                const hasRc = s.rcArea > 0;
-                return (
-                  <tr key={entry.id} className="hover:bg-slate-50/60 transition-colors">
-                    <td className="py-3 px-4 font-bold text-slate-900 whitespace-nowrap">{s.name}</td>
-                    <td className="py-3 px-3 text-xs text-slate-600 whitespace-nowrap">{s.elementsText || 'عادية + مسلحة + عمود'}</td>
-                    <td className="py-3 px-3 font-mono text-xs text-slate-600 whitespace-nowrap" dir="ltr">{codeLabel}</td>
-                    <td className="py-3 px-3 font-mono tabular-nums text-slate-700" dir="ltr">{s.quantity}</td>
-                    <td className="py-3 px-3 font-mono tabular-nums text-xs text-slate-700 whitespace-nowrap" dir="ltr">
-                      {hasPc ? `${formatNum(s.pcLength, 2)}×${formatNum(s.pcWidth, 2)}×${formatNum(s.pcThickness, 2)}` : '—'}
-                    </td>
-                    <td className="py-3 px-3 font-mono tabular-nums text-xs text-[#1D4ED8] whitespace-nowrap" dir="ltr">
-                      {hasRc ? `${formatNum(s.rcLength, 2)}×${formatNum(s.rcWidth, 2)}×${formatNum(s.rcThickness, 2)}` : '—'}
-                    </td>
-                    <td className="py-3 px-3 font-mono tabular-nums text-slate-800" dir="ltr">{formatNum(s.totalPcVolumeAll, 3)}</td>
-                    <td className="py-3 px-3 font-mono tabular-nums text-[#1D4ED8] font-medium" dir="ltr">{formatNum(s.totalRcVolumeAll, 3)}</td>
-                    <td className="py-3 px-3 font-mono tabular-nums text-[#B45309] font-semibold" dir="ltr">{formatNum(s.totalSteelWeightKgAll, 1)}</td>
-                    <td className="py-3 px-4 no-print">
-                      <div className="flex items-center gap-2">
-                        <button type="button" onClick={() => onLoadEntry(entry)} className="inline-flex items-center gap-1 text-xs font-medium text-[#1D4ED8] hover:text-[#1E40AF] cursor-pointer whitespace-nowrap">
-                          عرض
-                          <ArrowUpRight className="w-3.5 h-3.5" />
-                        </button>
-                        <button type="button" onClick={() => onDeleteEntry(entry.id)} className="text-slate-400 hover:text-rose-600 transition-colors cursor-pointer" aria-label={`حذف ${s.name}`}>
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-            <tfoot>
-              <tr className="bg-slate-50 border-t border-slate-200 font-semibold text-slate-900">
-                <td className="py-3 px-4" colSpan={3}>الإجمالي الكلي</td>
-                <td className="py-3 px-3 font-mono tabular-nums" dir="ltr">{totals.count}</td>
-                <td className="py-3 px-3 text-xs text-slate-500" colSpan={2}>
-                  حجم الحديد: <span className="font-mono text-slate-800" dir="ltr">{`${formatNum(totals.steelVolM3, 4)} m³`}</span>
-                </td>
-                <td className="py-3 px-3 font-mono tabular-nums" dir="ltr">{formatNum(totals.pcVol, 3)}</td>
-                <td className="py-3 px-3 font-mono tabular-nums text-[#1D4ED8]" dir="ltr">{formatNum(totals.rcVol, 3)}</td>
-                <td className="py-3 px-3 font-mono tabular-nums text-[#B45309]" dir="ltr">{formatNum(totals.steelKg, 1)}</td>
-                <td className="no-print" />
+            <tbody className="divide-y divide-[#F1F5F9]">
+              {entries.map((entry) => (
+                <tr key={entry.id} className="hover:bg-[#F8FAFC]">
+                  <td className="py-2.5 px-4 font-bold text-slate-900" dir="auto">{entry.summary.name}</td>
+                  <td className="py-2.5 px-3 text-slate-600">{entry.summary.elementsText || '—'}</td>
+                  <td className="py-2.5 px-3 font-mono text-slate-700">{entry.summary.designCode || 'ECP203'}</td>
+                  <td className="py-2.5 px-3 font-mono tabular-nums text-slate-900">{entry.summary.quantity}</td>
+                  <td className="py-2.5 px-3 font-mono tabular-nums text-[#B45309]">
+                    {formatNum(entry.summary.totalReplacementVolumeAll || 0, 3)}
+                  </td>
+                  <td className="py-2.5 px-3 font-mono tabular-nums text-slate-800">
+                    {formatNum(entry.summary.totalPcVolumeAll, 3)}
+                  </td>
+                  <td className="py-2.5 px-3 font-mono tabular-nums text-[#1D4ED8]">
+                    {formatNum(entry.summary.totalRcVolumeAll, 3)}
+                  </td>
+                  <td className="py-2.5 px-3 font-mono tabular-nums text-[#C2410C]">
+                    {formatNum(entry.summary.totalSteelWeightKgAll, 1)}
+                  </td>
+                  <td className="py-2.5 px-4 text-center no-print">
+                    <div className="inline-flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => onLoad(entry)}
+                        className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-[#1D4ED8] hover:bg-blue-50 rounded cursor-pointer"
+                      >
+                        <FolderOpen className="w-3 h-3" />
+                        {t.viewBtn}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onDelete(entry.id)}
+                        className="p-1 text-slate-400 hover:text-red-600 rounded cursor-pointer"
+                        aria-label="Delete row"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+              <tr className="bg-[#F8FAFC] font-bold">
+                <td className="py-2.5 px-4 text-slate-900" colSpan={3}>{t.grandTotal}</td>
+                <td className="py-2.5 px-3 font-mono tabular-nums text-slate-900">{totals.qty}</td>
+                <td className="py-2.5 px-3 font-mono tabular-nums text-[#B45309]">{formatNum(totals.rep, 3)}</td>
+                <td className="py-2.5 px-3 font-mono tabular-nums text-slate-900">{formatNum(totals.pc, 3)}</td>
+                <td className="py-2.5 px-3 font-mono tabular-nums text-[#1D4ED8]">{formatNum(totals.rc, 3)}</td>
+                <td className="py-2.5 px-3 font-mono tabular-nums text-[#C2410C]">{formatNum(totals.steel, 1)}</td>
+                <td className="no-print"></td>
               </tr>
-            </tfoot>
+            </tbody>
           </table>
         </div>
       )}

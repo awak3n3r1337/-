@@ -5,6 +5,7 @@ export type LoadUnit = 'kN' | 'ton';
 export type SoilUnit = 'kN/m2' | 'kg/cm2' | 't/m2';
 export type RebarCountMode = 'per_meter' | 'total_bars';
 export type HookType = 'both' | 'none' | 'custom';
+export type ReplacementMaterial = 'sand' | 'gravel' | 'crushed_stone' | 'subbase' | 'custom';
 
 export const STANDARD_REBAR_DIAMETERS = [10, 12, 14, 16, 18, 20, 22, 25] as const;
 
@@ -15,9 +16,17 @@ export interface RebarSpec {
   totalBars: number; // explicit total bars
 }
 
+export interface ReplacementLayer {
+  id: string;
+  name: string; // Accepts Arabic or English
+  material: ReplacementMaterial;
+  thickness: number; // m
+  offset: number; // m extra overhang per side beyond footing base
+}
+
 export interface FootingInput {
   designCode: DesignCodeId;
-  name: string;
+  name: string; // Accepts Arabic or English
   quantity: number;
   mode: CalculationMode;
 
@@ -25,6 +34,21 @@ export interface FootingInput {
   includePc: boolean;
   includeRc: boolean;
   includeColumn: boolean;
+  includeSlab: boolean;
+  includeReplacement: boolean;
+  showLevels: boolean;
+
+  // Elevation / Benchmark reference (m)
+  benchmarkLevel: number; // e.g. 0.00 or +12.50
+  footingTopOffset: number; // offset from Benchmark to top of footing (negative = below BM, e.g. -1.20)
+  manualLevels?: Record<string, number>; // optional per-layer manual elevation overrides (m)
+
+  // Auto-design everything from weight/load
+  autoDesignByWeight: boolean;
+  isEquipmentLoad: boolean; // applies dynamic factor 1.25 for machinery vibration
+
+  // Soil replacement layers (ordered top -> bottom)
+  replacementLayers: ReplacementLayer[];
 
   // Design mode inputs
   columnLoad: number;
@@ -49,12 +73,33 @@ export interface FootingInput {
   colLength: number; // m (along X)
   colWidth: number; // m (along Y)
 
+  // Top Slab / Roof Slab dimensions
+  slabLength: number; // m
+  slabWidth: number; // m
+  slabThickness: number; // m
+  slabRebarDiameter: number; // mm
+  slabBarsPerMeter: number; // bars/m
+  slabDoubleMesh: boolean;
+
   // Steel reinforcement inputs
   coverCm: number; // cm
   hookType: HookType;
   customHookCm: number; // cm
-  mainRebar: RebarSpec; // Long direction (الفرش — parallel to L_rc)
-  secondaryRebar: RebarSpec; // Short direction (الغطاء — parallel to B_rc)
+  mainRebar: RebarSpec; // Long direction
+  secondaryRebar: RebarSpec; // Short direction
+}
+
+export interface ReplacementLayerResult {
+  id: string;
+  name: string;
+  material: ReplacementMaterial;
+  thickness: number; // m
+  offset: number; // m
+  length: number; // m
+  width: number; // m
+  area: number; // m²
+  volume: number; // m³ per footing
+  volumeAll: number; // m³ total for all footings
 }
 
 export interface RebarDirectionResult {
@@ -68,11 +113,11 @@ export interface RebarDirectionResult {
   singleBarLength: number; // m
   totalLength: number; // m
   unitWeightKgPerM: number; // kg/m
-  areaMm2Total: number; // mm² steel cross-section in this direction
-  grossRatioRho: number; // As / (distributionTotalWidth * rcThickness)
-  volumeM3: number; // m³ (per footing)
-  volumeCm3: number; // cm³ (per footing)
-  weightKg: number; // kg (per footing)
+  areaMm2Total: number; // mm²
+  grossRatioRho: number;
+  volumeM3: number;
+  volumeCm3: number;
+  weightKg: number;
 }
 
 export type CheckStatus = 'ok' | 'warning' | 'error';
@@ -84,27 +129,53 @@ export interface EngineeringCheck {
   status: CheckStatus;
 }
 
+export interface SurfaceLevelPoint {
+  id: string;
+  label: string;
+  elevation: number; // absolute elevation (benchmarkLevel + offsetFromBm)
+  offsetFromBm: number; // relative to benchmarkLevel
+  kind: 'benchmark' | 'slab' | 'rc' | 'pc' | 'replacement' | 'bottom';
+  isManual?: boolean;
+}
+
 export interface FootingResult {
   designCode: DesignCodeId;
   loadFactorUsed: number;
 
-  // Effective construction elements included
   hasPc: boolean;
   hasRc: boolean;
   hasColumn: boolean;
+  hasSlab: boolean;
+  hasReplacement: boolean;
+  hasLevels: boolean;
+  benchmarkLevel: number;
+  surfaceLevels: SurfaceLevelPoint[];
 
-  // Effective geometry (resolved from mode)
+  autoDesignActive: boolean;
+  dynamicFactorUsed: number;
+  effectiveMainSpec: RebarSpec;
+  effectiveSecondarySpec: RebarSpec;
+
+  // Replacement layers calculated
+  replacementLayers: ReplacementLayerResult[];
+  totalReplacementThickness: number; // m
+  totalReplacementVolume: number; // m³ per footing
+  totalReplacementVolumeAll: number; // m³ total
+  maxReplacementLength: number; // m
+  maxReplacementWidth: number; // m
+
+  // Effective geometry
   pcLength: number;
   pcWidth: number;
   pcThickness: number;
   pcArea: number;
-  pcVolume: number; // per footing
+  pcVolume: number;
 
   rcLength: number;
   rcWidth: number;
   rcThickness: number;
   rcArea: number;
-  rcVolume: number; // per footing
+  rcVolume: number;
 
   offsetX: number;
   offsetY: number;
@@ -112,38 +183,48 @@ export interface FootingResult {
   colLength: number;
   colWidth: number;
 
-  // Design soil checks (if applicable)
+  // Optional Top Slab / Roof Slab results
+  slabLength: number;
+  slabWidth: number;
+  slabThickness: number;
+  slabArea: number;
+  slabVolume: number;
+  slabVolumeAll: number;
+  slabRebarDiameter: number;
+  slabBarsPerMeter: number;
+  slabDoubleMesh: boolean;
+  slabSteelWeightKg: number;
+  slabSteelVolumeCm3: number;
+
+  totalFoundationDepth: number; // rc + pc + replacement thickness
+
   workingLoadKn: number | null;
   soilBearingKpa: number | null;
   requiredPcArea: number | null;
   actualSoilStressKpa: number | null;
 
-  // Concrete totals
-  totalConcretePerFooting: number; // m³
-  totalPcVolumeAll: number; // m³
-  totalRcVolumeAll: number; // m³
-  totalConcreteAll: number; // m³
+  totalConcretePerFooting: number;
+  totalPcVolumeAll: number;
+  totalRcVolumeAll: number;
+  totalConcreteAll: number;
 
-  // Steel details (per footing)
   coverM: number;
   hookLengthM: number;
   mainRebar: RebarDirectionResult;
   secondaryRebar: RebarDirectionResult;
-  totalSteelLength: number; // m per footing
-  totalSteelVolumeM3: number; // m³ per footing
-  totalSteelVolumeCm3: number; // cm³ per footing
-  totalSteelWeightKg: number; // kg per footing
-  totalSteelWeightTon: number; // ton per footing
-  steelRatioKgPerM3: number; // kg of steel per m³ of RC concrete
-  minRhoDirection: number; // Lower of the two directions gross ρ
+  totalSteelLength: number;
+  totalSteelVolumeM3: number;
+  totalSteelVolumeCm3: number;
+  totalSteelWeightKg: number;
+  totalSteelWeightTon: number;
+  steelRatioKgPerM3: number;
+  minRhoDirection: number;
 
-  // Steel totals (all identical footings)
   totalSteelLengthAll: number;
   totalSteelVolumeM3All: number;
   totalSteelWeightKgAll: number;
   totalSteelWeightTonAll: number;
 
-  // Warnings & checks
   checks: EngineeringCheck[];
   hasGeometryError: boolean;
 }
@@ -165,6 +246,11 @@ export interface SavedFootingEntry {
     rcWidth: number;
     rcThickness: number;
     rcArea: number;
+    hasSlab?: boolean;
+    slabVolumeAll?: number;
+    replacementCount?: number;
+    totalReplacementThickness?: number;
+    totalReplacementVolumeAll?: number;
     totalPcVolumeAll: number;
     totalRcVolumeAll: number;
     totalSteelVolumeM3All: number;

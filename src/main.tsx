@@ -3,7 +3,7 @@ import {registerSW} from 'virtual:pwa-register';
 import App from './App.tsx';
 import './index.css';
 
-if (window.location.protocol === 'https:' || window.location.protocol === 'http:') {
+if (import.meta.env.PROD && (window.location.protocol === 'https:' || window.location.protocol === 'http:')) {
   registerSW({immediate: true});
 }
 

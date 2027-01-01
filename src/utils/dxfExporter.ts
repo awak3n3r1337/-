@@ -1,11 +1,11 @@
 import { FootingInput, FootingResult } from '../types/footing';
 import { DESIGN_CODES } from '../config/designCodes';
-import { formatNum } from './calculations';
+import { formatElevation, formatNum } from './calculations';
 
 /**
  * Generates a standards-compliant ASCII AutoCAD DXF (AC1009 / R12) file
- * drawn at true 1:1 scale in meters, organized on proper structural layers.
- * Respects enabled/disabled elements (PC, RC, Column).
+ * drawn at true 1:1 scale in meters, organized on proper structural layers
+ * including multi-layer SOIL_REPLACEMENT envelopes.
  */
 
 interface LayerDef {
@@ -16,33 +16,29 @@ interface LayerDef {
 
 const DXF_LAYERS: LayerDef[] = [
   { name: 'FRAME', color: 7, linetype: 'CONTINUOUS' },
+  { name: 'SOIL_REPLACEMENT', color: 42, linetype: 'DASHED' },
   { name: 'PC_CONCRETE', color: 8, linetype: 'CONTINUOUS' },
   { name: 'RC_CONCRETE', color: 5, linetype: 'CONTINUOUS' },
   { name: 'COLUMN', color: 7, linetype: 'CONTINUOUS' },
+  { name: 'SLAB', color: 6, linetype: 'CONTINUOUS' },
   { name: 'REBAR_MAIN', color: 30, linetype: 'CONTINUOUS' },
   { name: 'REBAR_SEC', color: 4, linetype: 'DASHED' },
   { name: 'CENTERLINES', color: 8, linetype: 'CENTER' },
   { name: 'DIMENSIONS', color: 3, linetype: 'CONTINUOUS' },
+  { name: 'LEVELS_BM', color: 2, linetype: 'CONTINUOUS' },
   { name: 'TEXT_NOTES', color: 7, linetype: 'CONTINUOUS' },
 ];
 
 const CRLF = '\r\n';
-
-function num(v: number): string {
-  return Number.isFinite(v) ? v.toFixed(4) : '0.0000';
-}
-
-function safeAsciiText(text: string): string {
-  return text.replace(/[^\x20-\x7E]/g, '').trim() || 'F1';
-}
+const num = (v: number) => (Number.isFinite(v) ? v.toFixed(4) : '0.0000');
+const safeAsciiText = (text: string) => text.replace(/[^\x20-\x7E]/g, '').trim() || 'F1';
 
 class DxfBuilder {
   private entities: string[] = [];
 
   line(layer: string, x1: number, y1: number, x2: number, y2: number, linetype?: string) {
     this.entities.push(
-      '0', 'LINE',
-      '8', layer,
+      '0', 'LINE', '8', layer,
       ...(linetype ? ['6', linetype] : []),
       '10', num(x1), '20', num(y1), '30', '0.0',
       '11', num(x2), '21', num(y2), '31', '0.0'
@@ -57,84 +53,67 @@ class DxfBuilder {
   }
 
   circle(layer: string, cx: number, cy: number, r: number) {
-    this.entities.push(
-      '0', 'CIRCLE',
-      '8', layer,
-      '10', num(cx), '20', num(cy), '30', '0.0',
-      '40', num(r)
-    );
+    this.entities.push('0', 'CIRCLE', '8', layer, '10', num(cx), '20', num(cy), '30', '0.0', '40', num(r));
   }
 
   text(layer: string, x: number, y: number, height: number, content: string, align: 'left' | 'center' | 'right' = 'left') {
     const hJust = align === 'center' ? 1 : align === 'right' ? 2 : 0;
     this.entities.push(
-      '0', 'TEXT',
-      '8', layer,
-      '10', num(x), '20', num(y), '30', '0.0',
-      '40', num(height),
-      '1', content,
+      '0', 'TEXT', '8', layer, '10', num(x), '20', num(y), '30', '0.0', '40', num(height), '1', content,
       ...(hJust !== 0 ? ['72', String(hJust), '11', num(x), '21', num(y), '31', '0.0'] : [])
     );
   }
 
-  dimH(x1: number, x2: number, y: number, label: string, extStartY: number, textHeight: number) {
-    const minX = Math.min(x1, x2);
-    const maxX = Math.max(x1, x2);
-    const tick = textHeight * 0.45;
+  dimH(x1: number, x2: number, y: number, label: string, extStartY: number, th: number) {
+    const minX = Math.min(x1, x2), maxX = Math.max(x1, x2), tick = th * 0.45;
     this.line('DIMENSIONS', x1, extStartY, x1, y + (y >= extStartY ? tick : -tick));
     this.line('DIMENSIONS', x2, extStartY, x2, y + (y >= extStartY ? tick : -tick));
     this.line('DIMENSIONS', minX, y, maxX, y);
     this.line('DIMENSIONS', minX - tick, y - tick, minX + tick, y + tick);
     this.line('DIMENSIONS', maxX - tick, y - tick, maxX + tick, y + tick);
-    this.text('DIMENSIONS', (minX + maxX) / 2, y + tick * 0.65, textHeight, label, 'center');
+    this.text('DIMENSIONS', (minX + maxX) / 2, y + tick * 0.65, th, label, 'center');
   }
 
-  dimV(y1: number, y2: number, x: number, label: string, extStartX: number, textHeight: number, side: 'right' | 'left' = 'right') {
-    const minY = Math.min(y1, y2);
-    const maxY = Math.max(y1, y2);
-    const tick = textHeight * 0.45;
+  dimV(y1: number, y2: number, x: number, label: string, extStartX: number, th: number, side: 'right' | 'left' = 'right') {
+    const minY = Math.min(y1, y2), maxY = Math.max(y1, y2), tick = th * 0.45;
     this.line('DIMENSIONS', extStartX, y1, x + (x >= extStartX ? tick : -tick), y1);
     this.line('DIMENSIONS', extStartX, y2, x + (x >= extStartX ? tick : -tick), y2);
     this.line('DIMENSIONS', x, minY, x, maxY);
     this.line('DIMENSIONS', x - tick, minY - tick, x + tick, minY + tick);
     this.line('DIMENSIONS', x - tick, maxY - tick, x + tick, maxY + tick);
     const tx = side === 'right' ? x + tick * 1.15 : x - tick * 1.15;
-    this.text('DIMENSIONS', tx, (minY + maxY) / 2 - textHeight * 0.35, textHeight, label, side === 'right' ? 'left' : 'right');
+    this.text('DIMENSIONS', tx, (minY + maxY) / 2 - th * 0.35, th, label, side === 'right' ? 'left' : 'right');
   }
 
   hatchDiag(layer: string, x: number, y: number, w: number, h: number, step: number) {
-    const maxD = w + h;
-    for (let d = step; d < maxD; d += step) {
-      const x1 = x + Math.max(0, d - h);
-      const y1 = y + Math.min(h, d);
-      const x2 = x + Math.min(w, d);
-      const y2 = y + Math.max(0, d - w);
-      this.line(layer, x1, y1, x2, y2);
+    for (let d = step; d < w + h; d += step) {
+      this.line(layer, x + Math.max(0, d - h), y + Math.min(h, d), x + Math.min(w, d), y + Math.max(0, d - w));
     }
   }
 
+  levelMarker(x: number, y: number, label: string, th: number) {
+    const tri = th * 1.05;
+    const len = th * 7.5;
+    this.line('LEVELS_BM', x - len, y, x + tri * 0.8, y);
+    this.line('LEVELS_BM', x, y, x - tri * 0.65, y + tri);
+    this.line('LEVELS_BM', x, y, x + tri * 0.65, y + tri);
+    this.line('LEVELS_BM', x - tri * 0.65, y + tri, x + tri * 0.65, y + tri);
+    this.text('LEVELS_BM', x - tri * 0.9, y + tri * 0.28, th * 0.9, label, 'right');
+  }
+
   toDxfString(): string {
-    const header = [
-      '0', 'SECTION', '2', 'HEADER',
-      '9', '$ACADVER', '1', 'AC1009',
-      '9', '$INSUNITS', '70', '6',
-      '0', 'ENDSEC',
-    ];
-    const linetypes = [
+    return [
+      '0', 'SECTION', '2', 'HEADER', '9', '$ACADVER', '1', 'AC1009', '9', '$INSUNITS', '70', '6', '0', 'ENDSEC',
+      '0', 'SECTION', '2', 'TABLES',
       '0', 'TABLE', '2', 'LTYPE', '70', '3',
       '0', 'LTYPE', '2', 'CONTINUOUS', '70', '0', '3', 'Solid line', '72', '65', '73', '0', '40', '0.0',
-      '0', 'LTYPE', '2', 'DASHED', '70', '0', '3', 'Dashed __ __', '72', '65', '73', '2', '40', '0.24', '49', '0.16', '49', '-0.08',
-      '0', 'LTYPE', '2', 'CENTER', '70', '0', '3', 'Center ____ _', '72', '65', '73', '4', '40', '0.50', '49', '0.30', '49', '-0.06', '49', '0.08', '49', '-0.06',
+      '0', 'LTYPE', '2', 'DASHED', '70', '0', '3', 'Dashed', '72', '65', '73', '2', '40', '0.24', '49', '0.16', '49', '-0.08',
+      '0', 'LTYPE', '2', 'CENTER', '70', '0', '3', 'Center', '72', '65', '73', '4', '40', '0.50', '49', '0.30', '49', '-0.06', '49', '0.08', '49', '-0.06',
       '0', 'ENDTAB',
-    ];
-    const layers = [
       '0', 'TABLE', '2', 'LAYER', '70', String(DXF_LAYERS.length),
       ...DXF_LAYERS.flatMap((l) => ['0', 'LAYER', '2', l.name, '70', '0', '62', String(l.color), '6', l.linetype]),
       '0', 'ENDTAB',
-    ];
-    return [
-      ...header,
-      '0', 'SECTION', '2', 'TABLES', ...linetypes, ...layers, '0', 'ENDSEC',
+      '0', 'ENDSEC',
       '0', 'SECTION', '2', 'ENTITIES', ...this.entities, '0', 'ENDSEC',
       '0', 'EOF',
     ].join(CRLF) + CRLF;
@@ -146,61 +125,62 @@ export function generateFootingDxf(input: FootingInput, result: FootingResult): 
   const code = DESIGN_CODES[input.designCode];
   const footingId = safeAsciiText(input.name || 'F1');
 
-  const outerL = Math.max(result.hasPc ? result.pcLength : 0, result.hasRc ? result.rcLength : 0, 0.5);
-  const outerW = Math.max(result.hasPc ? result.pcWidth : 0, result.hasRc ? result.rcWidth : 0, 0.5);
+  const outerL = Math.max(
+    result.hasReplacement ? result.maxReplacementLength : 0,
+    result.hasPc ? result.pcLength : 0,
+    result.hasRc ? result.rcLength : 0,
+    0.5
+  );
+  const outerW = Math.max(
+    result.hasReplacement ? result.maxReplacementWidth : 0,
+    result.hasPc ? result.pcWidth : 0,
+    result.hasRc ? result.rcWidth : 0,
+    0.5
+  );
 
-  const th = Math.max(0.06, Math.min(0.14, Math.max(outerL, outerW) * 0.036));
-  const thTitle = th * 1.35;
-  const thSmall = th * 0.85;
+  const th = Math.max(0.06, Math.min(0.14, Math.max(outerL, outerW) * 0.034));
+  const thTitle = th * 1.32;
+  const thSmall = th * 0.82;
 
   // --- PLAN VIEW ---
-  const planCx = outerL / 2 + 0.8;
-  const planCy = outerW / 2 + 1.5;
-
+  const planCx = outerL / 2 + 0.9;
+  const planCy = outerW / 2 + 1.8;
   const outX = planCx - outerL / 2;
   const outY = planCy - outerW / 2;
-  const pcX = planCx - result.pcLength / 2;
-  const pcY = planCy - result.pcWidth / 2;
-  const rcX = planCx - result.rcLength / 2;
-  const rcY = planCy - result.rcWidth / 2;
-  const colX = planCx - result.colLength / 2;
-  const colY = planCy - result.colWidth / 2;
 
-  dxf.text('TEXT_NOTES', planCx, outY + outerW + 0.55, thTitle, `PLAN VIEW - FOOTING ${footingId}`, 'center');
+  dxf.text('TEXT_NOTES', planCx, outY + outerW + 0.55, thTitle, `PLAN VIEW - ${footingId}`, 'center');
   dxf.line('CENTERLINES', outX - 0.35, planCy, outX + outerL + 0.35, planCy, 'CENTER');
   dxf.line('CENTERLINES', planCx, outY - 0.35, planCx, outY + outerW + 0.35, 'CENTER');
   dxf.text('TEXT_NOTES', outX - 0.42, planCy + 0.08, th, 'A', 'center');
   dxf.text('TEXT_NOTES', outX + outerL + 0.42, planCy + 0.08, th, 'A', 'center');
 
-  if (result.hasPc) {
-    dxf.rect('PC_CONCRETE', pcX, pcY, result.pcLength, result.pcWidth);
+  // Soil replacement outlines in Plan
+  if (result.hasReplacement) {
+    result.replacementLayers.forEach((layer) => {
+      dxf.rect('SOIL_REPLACEMENT', planCx - layer.length / 2, planCy - layer.width / 2, layer.length, layer.width, 'DASHED');
+    });
   }
+
+  const pcX = planCx - result.pcLength / 2, pcY = planCy - result.pcWidth / 2;
+  const rcX = planCx - result.rcLength / 2, rcY = planCy - result.rcWidth / 2;
+  const colX = planCx - result.colLength / 2, colY = planCy - result.colWidth / 2;
+
+  if (result.hasPc) dxf.rect('PC_CONCRETE', pcX, pcY, result.pcLength, result.pcWidth);
   if (result.hasRc) {
     dxf.rect('RC_CONCRETE', rcX, rcY, result.rcLength, result.rcWidth);
     const cov = result.coverM;
     const longSideIsX = result.rcLength >= result.rcWidth;
-    const drawMainN = Math.min(result.mainRebar.barCount, 24);
-    const drawSecN = Math.min(result.secondaryRebar.barCount, 24);
-
-    for (let i = 0; i < drawMainN; i++) {
-      const t = drawMainN === 1 ? 0.5 : i / (drawMainN - 1);
-      if (longSideIsX) {
-        const y = rcY + cov + t * (result.rcWidth - 2 * cov);
-        dxf.line('REBAR_MAIN', rcX + cov, y, rcX + result.rcLength - cov, y);
-      } else {
-        const x = rcX + cov + t * (result.rcLength - 2 * cov);
-        dxf.line('REBAR_MAIN', x, rcY + cov, x, rcY + result.rcWidth - cov);
-      }
+    for (let i = 0; i < Math.min(result.mainRebar.barCount, 24); i++) {
+      const n = Math.min(result.mainRebar.barCount, 24);
+      const t = n === 1 ? 0.5 : i / (n - 1);
+      if (longSideIsX) dxf.line('REBAR_MAIN', rcX + cov, rcY + cov + t * (result.rcWidth - 2 * cov), rcX + result.rcLength - cov, rcY + cov + t * (result.rcWidth - 2 * cov));
+      else dxf.line('REBAR_MAIN', rcX + cov + t * (result.rcLength - 2 * cov), rcY + cov, rcX + cov + t * (result.rcLength - 2 * cov), rcY + result.rcWidth - cov);
     }
-    for (let i = 0; i < drawSecN; i++) {
-      const t = drawSecN === 1 ? 0.5 : i / (drawSecN - 1);
-      if (longSideIsX) {
-        const x = rcX + cov + t * (result.rcLength - 2 * cov);
-        dxf.line('REBAR_SEC', x, rcY + cov, x, rcY + result.rcWidth - cov, 'DASHED');
-      } else {
-        const y = rcY + cov + t * (result.rcWidth - 2 * cov);
-        dxf.line('REBAR_SEC', rcX + cov, y, rcX + result.rcLength - cov, y, 'DASHED');
-      }
+    for (let i = 0; i < Math.min(result.secondaryRebar.barCount, 24); i++) {
+      const n = Math.min(result.secondaryRebar.barCount, 24);
+      const t = n === 1 ? 0.5 : i / (n - 1);
+      if (longSideIsX) dxf.line('REBAR_SEC', rcX + cov + t * (result.rcLength - 2 * cov), rcY + cov, rcX + cov + t * (result.rcLength - 2 * cov), rcY + result.rcWidth - cov, 'DASHED');
+      else dxf.line('REBAR_SEC', rcX + cov, rcY + cov + t * (result.rcWidth - 2 * cov), rcX + result.rcLength - cov, rcY + cov + t * (result.rcWidth - 2 * cov), 'DASHED');
     }
   }
   if (result.hasColumn) {
@@ -209,50 +189,69 @@ export function generateFootingDxf(input: FootingInput, result: FootingResult): 
     dxf.dimH(colX, colX + result.colLength, colY + result.colWidth + 0.14, `${formatNum(result.colLength, 2)}x${formatNum(result.colWidth, 2)}`, colY + result.colWidth, thSmall);
   }
 
-  // Plan Dimensions
-  if (result.hasRc && result.hasPc) {
-    dxf.dimH(rcX, rcX + result.rcLength, outY - 0.35, `RC ${formatNum(result.rcLength, 2)} m`, rcY, th);
-    dxf.dimH(pcX, pcX + result.pcLength, outY - 0.72, `PC ${formatNum(result.pcLength, 2)} m`, pcY, th);
-    dxf.dimV(rcY, rcY + result.rcWidth, outX + outerL + 0.32, `${formatNum(result.rcWidth, 2)}`, rcX + result.rcLength, th, 'right');
-    dxf.dimV(pcY, pcY + result.pcWidth, outX + outerL + 0.72, `${formatNum(result.pcWidth, 2)} m`, pcX + result.pcLength, th, 'right');
-    if (result.offsetX > 0.01) {
-      dxf.dimH(pcX, rcX, outY + outerW + 0.24, `${formatNum(result.offsetX, 2)}`, pcY + result.pcWidth, thSmall);
-    }
-  } else if (result.hasPc) {
-    dxf.dimH(pcX, pcX + result.pcLength, outY - 0.45, `PC ${formatNum(result.pcLength, 2)} m`, pcY, th);
-    dxf.dimV(pcY, pcY + result.pcWidth, outX + outerL + 0.45, `${formatNum(result.pcWidth, 2)} m`, pcX + result.pcLength, th, 'right');
-  } else {
-    dxf.dimH(rcX, rcX + result.rcLength, outY - 0.45, `RC ${formatNum(result.rcLength, 2)} m`, rcY, th);
-    dxf.dimV(rcY, rcY + result.rcWidth, outX + outerL + 0.45, `${formatNum(result.rcWidth, 2)} m`, rcX + result.rcLength, th, 'right');
+  let dimOffsetY = outY - 0.35;
+  if (result.hasRc) {
+    dxf.dimH(rcX, rcX + result.rcLength, dimOffsetY, `RC ${formatNum(result.rcLength, 2)} m`, rcY, th);
+    dimOffsetY -= 0.38;
+  }
+  if (result.hasPc) {
+    dxf.dimH(pcX, pcX + result.pcLength, dimOffsetY, `PC ${formatNum(result.pcLength, 2)} m`, pcY, th);
+    dimOffsetY -= 0.38;
+  }
+  if (result.hasReplacement) {
+    dxf.dimH(planCx - result.maxReplacementLength / 2, planCx + result.maxReplacementLength / 2, dimOffsetY, `FILL ${formatNum(result.maxReplacementLength, 2)} m`, outY, th);
+  }
+
+  let dimOffsetX = outX + outerL + 0.32;
+  if (result.hasRc) {
+    dxf.dimV(rcY, rcY + result.rcWidth, dimOffsetX, `RC ${formatNum(result.rcWidth, 2)}`, rcX + result.rcLength, th, 'right');
+    dimOffsetX += 0.42;
+  }
+  if (result.hasPc) {
+    dxf.dimV(pcY, pcY + result.pcWidth, dimOffsetX, `PC ${formatNum(result.pcWidth, 2)}`, pcX + result.pcLength, th, 'right');
+    dimOffsetX += 0.42;
+  }
+  if (result.hasReplacement) {
+    dxf.dimV(planCy - result.maxReplacementWidth / 2, planCy + result.maxReplacementWidth / 2, dimOffsetX, `FILL ${formatNum(result.maxReplacementWidth, 2)}`, outX + outerL, th, 'right');
   }
 
   // --- SECTION A-A ---
-  const gap = Math.max(1.5, outerL * 0.55);
+  const gap = Math.max(1.8, outerL * 0.55);
   const secX0 = outX + outerL + gap;
   const secCx = secX0 + outerL / 2;
-  const totalSecH = result.pcThickness + result.rcThickness;
+  const totalSecH = result.totalFoundationDepth;
   const secBaseY = planCy - totalSecH / 2;
-
-  const sOutX = secX0;
-  const sPcX = secCx - result.pcLength / 2;
-  const sPcY = secBaseY;
-  const sRcX = secCx - result.rcLength / 2;
-  const sRcY = sPcY + (result.hasPc ? result.pcThickness : 0);
-  const sColX = secCx - result.colLength / 2;
-  const sColY = sRcY + result.rcThickness;
-  const colStubH = 0.65;
 
   dxf.text('TEXT_NOTES', secCx, outY + outerW + 0.55, thTitle, 'SECTION A-A', 'center');
 
-  // Soil reference line
-  dxf.line('PC_CONCRETE', sOutX - 0.3, secBaseY, sOutX + outerL + 0.3, secBaseY);
+  // Soil bed line at very bottom of replacement or footing
+  dxf.line('SOIL_REPLACEMENT', secX0 - 0.3, secBaseY, secX0 + outerL + 0.3, secBaseY);
 
-  if (result.hasPc) {
-    dxf.rect('PC_CONCRETE', sPcX, sPcY, result.pcLength, result.pcThickness);
-    dxf.dimV(sPcY, sPcY + result.pcThickness, sOutX + outerL + 0.32, `${formatNum(result.pcThickness * 100, 0)} cm`, sPcX + result.pcLength, th, 'right');
+  // Stack replacement layers bottom-to-top so Layer 1 is directly beneath footing
+  let cursorY = secBaseY;
+  if (result.hasReplacement) {
+    for (let idx = result.replacementLayers.length - 1; idx >= 0; idx--) {
+      const layer = result.replacementLayers[idx];
+      const lx = secCx - layer.length / 2;
+      dxf.rect('SOIL_REPLACEMENT', lx, cursorY, layer.length, layer.thickness);
+      dxf.text('TEXT_NOTES', secCx, cursorY + layer.thickness / 2 - thSmall * 0.35, thSmall * 0.85, `L${idx + 1}: ${safeAsciiText(layer.material.toUpperCase())} ${formatNum(layer.thickness * 100, 0)}cm`, 'center');
+      dxf.dimV(cursorY, cursorY + layer.thickness, secX0 + outerL + 0.3, `${formatNum(layer.thickness * 100, 0)} cm`, lx + layer.length, thSmall, 'right');
+      cursorY += layer.thickness;
+    }
   }
 
+  // PC layer
+  if (result.hasPc) {
+    const sPcX = secCx - result.pcLength / 2;
+    dxf.rect('PC_CONCRETE', sPcX, cursorY, result.pcLength, result.pcThickness);
+    dxf.dimV(cursorY, cursorY + result.pcThickness, secX0 + outerL + 0.3, `PC ${formatNum(result.pcThickness * 100, 0)}cm`, sPcX + result.pcLength, thSmall, 'right');
+    cursorY += result.pcThickness;
+  }
+
+  // RC layer
   if (result.hasRc) {
+    const sRcX = secCx - result.rcLength / 2;
+    const sRcY = cursorY;
     dxf.rect('RC_CONCRETE', sRcX, sRcY, result.rcLength, result.rcThickness);
     const cov = result.coverM;
     const barY = sRcY + cov;
@@ -264,120 +263,107 @@ export function generateFootingDxf(input: FootingInput, result: FootingResult): 
       dxf.line('REBAR_MAIN', barX1, barY, barX1, barY + hookH);
       dxf.line('REBAR_MAIN', barX2, barY, barX2, barY + hookH);
     }
-
     const longSideIsX = result.rcLength >= result.rcWidth;
     const perpN = Math.min(longSideIsX ? result.secondaryRebar.barCount : result.mainRebar.barCount, 24);
     const dotR = Math.max(0.012, Math.min(0.025, (result.secondaryRebar.diameter / 1000) * 1.1));
     for (let i = 0; i < perpN; i++) {
       const t = perpN === 1 ? 0.5 : i / (perpN - 1);
-      const dx = barX1 + 0.02 + t * Math.max(0.05, barX2 - barX1 - 0.04);
-      dxf.circle('REBAR_SEC', dx, barY + dotR * 1.5, dotR);
+      dxf.circle('REBAR_SEC', barX1 + 0.02 + t * Math.max(0.05, barX2 - barX1 - 0.04), barY + dotR * 1.5, dotR);
     }
-
-    dxf.dimV(sRcY, sRcY + result.rcThickness, sOutX + outerL + 0.32, `${formatNum(result.rcThickness * 100, 0)} cm`, sRcX + result.rcLength, th, 'right');
+    dxf.dimV(sRcY, sRcY + result.rcThickness, secX0 + outerL + 0.3, `RC ${formatNum(result.rcThickness * 100, 0)}cm`, sRcX + result.rcLength, thSmall, 'right');
+    cursorY += result.rcThickness;
 
     if (result.hasColumn) {
-      dxf.line('COLUMN', sColX, sColY, sColX, sColY + colStubH);
-      dxf.line('COLUMN', sColX + result.colLength, sColY, sColX + result.colLength, sColY + colStubH);
-      const brY = sColY + colStubH;
-      dxf.line('COLUMN', sColX - 0.08, brY, secCx - 0.08, brY);
-      dxf.line('COLUMN', secCx - 0.08, brY, secCx - 0.03, brY + 0.07);
-      dxf.line('COLUMN', secCx - 0.03, brY + 0.07, secCx + 0.03, brY - 0.07);
-      dxf.line('COLUMN', secCx + 0.03, brY - 0.07, secCx + 0.08, brY);
-      dxf.line('COLUMN', secCx + 0.08, brY, sColX + result.colLength + 0.08, brY);
-
-      const dOff = Math.min(0.05, result.colLength * 0.14);
-      dxf.line('COLUMN', sColX + dOff, brY + 0.15, sColX + dOff, barY + 0.04);
-      dxf.line('COLUMN', sColX + dOff, barY + 0.04, sColX - 0.2, barY + 0.04);
-      dxf.line('COLUMN', sColX + result.colLength - dOff, brY + 0.15, sColX + result.colLength - dOff, barY + 0.04);
-      dxf.line('COLUMN', sColX + result.colLength - dOff, barY + 0.04, sColX + result.colLength + 0.2, barY + 0.04);
-      dxf.dimH(sColX, sColX + result.colLength, brY + 0.22, `${formatNum(result.colLength, 2)} m`, brY, thSmall);
+      const sColX = secCx - result.colLength / 2;
+      const brY = cursorY + (result.hasSlab ? 0.9 : 0.65);
+      dxf.line('COLUMN', sColX, cursorY, sColX, brY);
+      dxf.line('COLUMN', sColX + result.colLength, cursorY, sColX + result.colLength, brY);
+      if (result.hasSlab) {
+        const sSlabX = secCx - result.slabLength / 2;
+        dxf.rect('SLAB', sSlabX, brY, result.slabLength, result.slabThickness);
+        dxf.dimV(brY, brY + result.slabThickness, sSlabX + result.slabLength + 0.25, `SLAB ${formatNum(result.slabThickness * 100, 0)}cm`, sSlabX + result.slabLength, thSmall, 'right');
+        dxf.dimH(sSlabX, sSlabX + result.slabLength, brY + result.slabThickness + 0.22, `SLAB ${formatNum(result.slabLength, 2)} m`, brY + result.slabThickness, thSmall);
+      } else {
+        dxf.line('COLUMN', sColX - 0.08, brY, secCx - 0.08, brY);
+        dxf.line('COLUMN', secCx - 0.08, brY, secCx - 0.03, brY + 0.07);
+        dxf.line('COLUMN', secCx - 0.03, brY + 0.07, secCx + 0.03, brY - 0.07);
+        dxf.line('COLUMN', secCx + 0.03, brY - 0.07, secCx + 0.08, brY);
+        dxf.line('COLUMN', secCx + 0.08, brY, sColX + result.colLength + 0.08, brY);
+        dxf.dimH(sColX, sColX + result.colLength, brY + 0.2, `${formatNum(result.colLength, 2)} m`, brY, thSmall);
+      }
+    } else if (result.hasSlab) {
+      const sSlabX = secCx - result.slabLength / 2;
+      dxf.rect('SLAB', sSlabX, cursorY, result.slabLength, result.slabThickness);
+      dxf.dimV(cursorY, cursorY + result.slabThickness, sSlabX + result.slabLength + 0.25, `SLAB ${formatNum(result.slabThickness * 100, 0)}cm`, sSlabX + result.slabLength, thSmall, 'right');
     }
+  }
 
-    dxf.text(
-      'TEXT_NOTES',
-      secCx,
-      secBaseY - 1.08,
-      thSmall,
-      `MAIN: ${result.mainRebar.barCount} T${result.mainRebar.diameter} (L=${formatNum(result.mainRebar.singleBarLength, 2)}m)  |  SEC: ${result.secondaryRebar.barCount} T${result.secondaryRebar.diameter} (L=${formatNum(result.secondaryRebar.singleBarLength, 2)}m)`,
-      'center'
+  dxf.dimV(secBaseY, secBaseY + totalSecH, secX0 - 0.32, `H=${formatNum(totalSecH * 100, 0)}cm`, secX0, th, 'left');
+
+  // --- ELEVATION / BENCHMARK LEVEL MARKERS (شيرب / منسوب) ---
+  if (result.hasLevels) {
+    const bmX = secX0 - 0.72;
+    const bmRef = result.surfaceLevels.find((l) => l.kind === 'benchmark');
+    const rcLvl = result.surfaceLevels.find((l) => l.kind === 'rc');
+    const pcLvl = result.surfaceLevels.find((l) => l.kind === 'pc');
+    const repLvls = result.surfaceLevels.filter((l) => l.kind === 'replacement');
+    const botLvl = result.surfaceLevels.find((l) => l.kind === 'bottom');
+
+    let levelY = secBaseY + totalSecH;
+    if (result.hasRc) {
+      if (rcLvl) {
+        dxf.levelMarker(bmX, levelY, `RC ${formatElevation(rcLvl.elevation)}`, thSmall);
+      }
+      levelY -= result.rcThickness;
+    }
+    if (result.hasPc) {
+      if (pcLvl) {
+        dxf.levelMarker(bmX, levelY, `PC ${formatElevation(pcLvl.elevation)}`, thSmall);
+      }
+      levelY -= result.pcThickness;
+    }
+    if (result.hasReplacement) {
+      result.replacementLayers.forEach((layer, idx) => {
+        const repLvl = repLvls[idx];
+        if (repLvl) {
+          dxf.levelMarker(bmX, levelY, `L${idx + 1} ${formatElevation(repLvl.elevation)}`, thSmall);
+        }
+        levelY -= layer.thickness;
+      });
+    }
+    if (botLvl) {
+      dxf.levelMarker(bmX, secBaseY, `BOT ${formatElevation(botLvl.elevation)}`, thSmall);
+    }
+    dxf.levelMarker(
+      bmX,
+      secBaseY + totalSecH + 0.75,
+      `BM ${formatElevation(bmRef ? bmRef.elevation : result.benchmarkLevel)}`,
+      thSmall
     );
   }
 
-  // Section horizontal + total vertical dimensions
-  if (result.hasPc && result.hasRc) {
-    dxf.dimH(sRcX, sRcX + result.rcLength, secBaseY - 0.35, `RC ${formatNum(result.rcLength, 2)} m`, sRcY, th);
-    dxf.dimH(sPcX, sPcX + result.pcLength, secBaseY - 0.72, `PC ${formatNum(result.pcLength, 2)} m`, sPcY, th);
-    dxf.dimV(secBaseY, secBaseY + totalSecH, sOutX - 0.28, `H=${formatNum(totalSecH * 100, 0)} cm`, sOutX, th, 'left');
-  } else if (result.hasPc) {
-    dxf.dimH(sPcX, sPcX + result.pcLength, secBaseY - 0.45, `PC ${formatNum(result.pcLength, 2)} m`, sPcY, th);
-    dxf.text('TEXT_NOTES', secCx, secBaseY - 0.92, thSmall, 'PLAIN CONCRETE ONLY (NO RC / NO COLUMN)', 'center');
-  } else {
-    dxf.dimH(sRcX, sRcX + result.rcLength, secBaseY - 0.45, `RC ${formatNum(result.rcLength, 2)} m`, sRcY, th);
-  }
-
   // --- OUTER SHEET FRAME & TITLE BLOCK ---
-  const frameX = 0.0;
-  const frameY = -0.3;
-  const frameW = secX0 + outerL + 1.3;
-  const frameH = outY + outerW + 1.2;
-
+  const frameX = 0.0, frameY = -0.35;
+  const frameW = secX0 + outerL + 1.45;
+  const frameH = outY + outerW + 1.3;
   dxf.rect('FRAME', frameX, frameY, frameW, frameH);
   dxf.rect('FRAME', frameX + 0.06, frameY + 0.06, frameW - 0.12, frameH - 0.12);
-
   const tbH = 0.56;
   dxf.rect('FRAME', frameX + 0.06, frameY + 0.06, frameW - 0.12, tbH);
-  const c1 = frameX + 0.06 + (frameW - 0.12) * 0.25;
-  const c2 = frameX + 0.06 + (frameW - 0.12) * 0.5;
-  const c3 = frameX + 0.06 + (frameW - 0.12) * 0.75;
-  dxf.line('FRAME', c1, frameY + 0.06, c1, frameY + 0.06 + tbH);
-  dxf.line('FRAME', c2, frameY + 0.06, c2, frameY + 0.06 + tbH);
-  dxf.line('FRAME', c3, frameY + 0.06, c3, frameY + 0.06 + tbH);
+  const w4 = (frameW - 0.12) / 4;
+  for (let i = 1; i <= 3; i++) dxf.line('FRAME', frameX + 0.06 + w4 * i, frameY + 0.06, frameX + 0.06 + w4 * i, frameY + 0.06 + tbH);
 
-  const labelY = frameY + 0.42;
-  const valueY = frameY + 0.2;
-  const mid = (a: number, b: number) => (a + b) / 2;
+  const lY = frameY + 0.42, vY = frameY + 0.2;
+  const mid = (i: number) => frameX + 0.06 + w4 * (i + 0.5);
 
-  const elemTag = [
-    result.hasPc ? 'PC' : '',
-    result.hasRc ? 'RC' : '',
-    result.hasColumn ? 'COL' : '',
-  ]
-    .filter(Boolean)
-    .join('+');
-
-  dxf.text('TEXT_NOTES', mid(frameX + 0.06, c1), labelY, thSmall * 0.85, 'FOOTING / ELEMENTS / CODE', 'center');
-  dxf.text('TEXT_NOTES', mid(frameX + 0.06, c1), valueY, thSmall, `${footingId} | ${elemTag} | ${code.shortName}`, 'center');
-
-  dxf.text('TEXT_NOTES', mid(c1, c2), labelY, thSmall * 0.85, 'PC DIMENSIONS (m)', 'center');
-  dxf.text(
-    'TEXT_NOTES',
-    mid(c1, c2),
-    valueY,
-    thSmall,
-    result.hasPc ? `${formatNum(result.pcLength, 2)}x${formatNum(result.pcWidth, 2)}x${formatNum(result.pcThickness, 2)} (${formatNum(result.pcVolume, 3)} m3)` : 'NOT INCLUDED',
-    'center'
-  );
-
-  dxf.text('TEXT_NOTES', mid(c2, c3), labelY, thSmall * 0.85, 'RC DIMENSIONS (m)', 'center');
-  dxf.text(
-    'TEXT_NOTES',
-    mid(c2, c3),
-    valueY,
-    thSmall,
-    result.hasRc ? `${formatNum(result.rcLength, 2)}x${formatNum(result.rcWidth, 2)}x${formatNum(result.rcThickness, 2)} (${formatNum(result.rcVolume, 3)} m3)` : 'NOT INCLUDED',
-    'center'
-  );
-
-  dxf.text('TEXT_NOTES', mid(c3, frameX + frameW - 0.06), labelY, thSmall * 0.85, 'STEEL (WEIGHT / VOLUME)', 'center');
-  dxf.text(
-    'TEXT_NOTES',
-    mid(c3, frameX + frameW - 0.06),
-    valueY,
-    thSmall,
-    result.hasRc ? `${formatNum(result.totalSteelWeightKg, 1)} kg | ${formatNum(result.totalSteelVolumeCm3, 0)} cm3` : 'NONE (0 kg)',
-    'center'
-  );
+  dxf.text('TEXT_NOTES', mid(0), lY, thSmall * 0.85, 'FOOTING / QTY / CODE', 'center');
+  dxf.text('TEXT_NOTES', mid(0), vY, thSmall, `${footingId} | QTY ${input.quantity} | ${code.shortName}`, 'center');
+  dxf.text('TEXT_NOTES', mid(1), lY, thSmall * 0.85, 'SOIL REPLACEMENT', 'center');
+  dxf.text('TEXT_NOTES', mid(1), vY, thSmall, result.hasReplacement ? `${result.replacementLayers.length}L | ${formatNum(result.totalReplacementThickness * 100, 0)}cm | ${formatNum(result.totalReplacementVolume, 2)} m3` : 'NONE', 'center');
+  dxf.text('TEXT_NOTES', mid(2), lY, thSmall * 0.85, result.hasSlab ? 'CONCRETE (PC/RC/SLAB)' : 'CONCRETE (PC / RC)', 'center');
+  dxf.text('TEXT_NOTES', mid(2), vY, thSmall, result.hasSlab ? `PC ${formatNum(result.pcVolume, 2)} | RC ${formatNum(result.rcVolume, 2)} | SL ${formatNum(result.slabVolume, 2)}` : `PC ${formatNum(result.pcVolume, 2)} | RC ${formatNum(result.rcVolume, 2)} m3`, 'center');
+  dxf.text('TEXT_NOTES', mid(3), lY, thSmall * 0.85, 'STEEL (WEIGHT / VOL)', 'center');
+  dxf.text('TEXT_NOTES', mid(3), vY, thSmall, result.hasRc || result.hasSlab ? `${formatNum(result.totalSteelWeightKg, 1)} kg | ${formatNum(result.totalSteelVolumeCm3, 0)} cm3` : '0 kg', 'center');
 
   return dxf.toDxfString();
 }
