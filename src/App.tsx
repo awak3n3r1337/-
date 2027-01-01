@@ -14,7 +14,7 @@ import { DESIGN_CODES, DESIGN_CODE_LIST } from './config/designCodes';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
 import { usePWAInstall } from './hooks/usePWAInstall';
 import { DesignCodeId, FootingInput, SavedFootingEntry } from './types/footing';
-import { applyCodeDefaults, calculateFooting, DEFAULT_FOOTING_INPUT } from './utils/calculations';
+import { applyCodeDefaults, calculateFooting, DEFAULT_FOOTING_INPUT, describeElements } from './utils/calculations';
 
 const STORAGE_KEY = 'footing_calculator_schedule_v1';
 
@@ -66,19 +66,24 @@ export default function App() {
 
   const handleAddToSchedule = () => {
     const cleanName = input.name.trim() || `ق${schedule.length + 1}`;
+    const elementsText = describeElements(result.hasPc, result.hasRc, result.hasColumn);
     const entry: SavedFootingEntry = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       savedAt: Date.now(),
       input: {
         ...input,
         name: cleanName,
-        pcLength: result.pcLength,
-        pcWidth: result.pcWidth,
-        rcLength: result.rcLength,
-        rcWidth: result.rcWidth,
+        includePc: result.hasPc,
+        includeRc: result.hasRc,
+        includeColumn: result.hasColumn,
+        pcLength: result.hasPc ? result.pcLength : input.pcLength,
+        pcWidth: result.hasPc ? result.pcWidth : input.pcWidth,
+        rcLength: result.hasRc ? result.rcLength : input.rcLength,
+        rcWidth: result.hasRc ? result.rcWidth : input.rcWidth,
       },
       summary: {
         designCode: input.designCode,
+        elementsText,
         name: cleanName,
         quantity: input.quantity,
         pcLength: result.pcLength,
@@ -94,19 +99,23 @@ export default function App() {
         totalSteelVolumeM3All: result.totalSteelVolumeM3All,
         totalSteelWeightKgAll: result.totalSteelWeightKgAll,
         steelRatioKgPerM3: result.steelRatioKgPerM3,
-        mainSpecText: `${result.mainRebar.barCount}Φ${result.mainRebar.diameter}`,
-        secondarySpecText: `${result.secondaryRebar.barCount}Φ${result.secondaryRebar.diameter}`,
+        mainSpecText: result.hasRc ? `${result.mainRebar.barCount}Φ${result.mainRebar.diameter}` : '-',
+        secondarySpecText: result.hasRc ? `${result.secondaryRebar.barCount}Φ${result.secondaryRebar.diameter}` : '-',
       },
     };
 
     setSchedule((prev) => [...prev, entry]);
-    setNotice(`تمت إضافة القاعدة «${cleanName}» (${activeCode.shortName}) إلى جدول الحصر.`);
+    setNotice(`تمت إضافة «${cleanName}» (${elementsText} · ${activeCode.shortName}) إلى جدول الحصر.`);
   };
 
   const handleLoadEntry = (entry: SavedFootingEntry) => {
     setInput({
+      ...DEFAULT_FOOTING_INPUT,
       ...entry.input,
       designCode: entry.input.designCode || 'ECP203',
+      includePc: entry.input.includePc !== false,
+      includeRc: entry.input.includeRc !== false,
+      includeColumn: entry.input.includeColumn !== false,
     });
     setNotice(`تم تحميل بيانات القاعدة «${entry.summary.name}».`);
     window.scrollTo({ top: 0, behavior: 'smooth' });

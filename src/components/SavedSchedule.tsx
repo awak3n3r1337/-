@@ -26,6 +26,7 @@ export function SavedSchedule({ entries, onLoadEntry, onDeleteEntry, onClearAll 
     if (entries.length === 0) return;
     const headers = [
       'الرمز',
+      'العناصر',
       'الكود',
       'العدد',
       'أبعاد العادية (م)',
@@ -44,17 +45,20 @@ export function SavedSchedule({ entries, onLoadEntry, onDeleteEntry, onClearAll 
     const rows = entries.map((e) => {
       const s = e.summary;
       const codeName = DESIGN_CODES[s.designCode || 'ECP203'].shortName;
+      const hasPc = s.pcArea > 0;
+      const hasRc = s.rcArea > 0;
       return [
         s.name,
+        s.elementsText || 'عادية + مسلحة + عمود',
         codeName,
         s.quantity,
-        `${formatNum(s.pcLength, 2)}x${formatNum(s.pcWidth, 2)}`,
-        formatNum(s.pcThickness, 2),
-        formatNum(s.pcArea, 2),
-        `${formatNum(s.rcLength, 2)}x${formatNum(s.rcWidth, 2)}`,
-        formatNum(s.rcThickness, 2),
-        formatNum(s.rcArea, 2),
-        `${s.mainSpecText} / ${s.secondarySpecText}`,
+        hasPc ? `${formatNum(s.pcLength, 2)}x${formatNum(s.pcWidth, 2)}` : '-',
+        hasPc ? formatNum(s.pcThickness, 2) : '-',
+        hasPc ? formatNum(s.pcArea, 2) : '-',
+        hasRc ? `${formatNum(s.rcLength, 2)}x${formatNum(s.rcWidth, 2)}` : '-',
+        hasRc ? formatNum(s.rcThickness, 2) : '-',
+        hasRc ? formatNum(s.rcArea, 2) : '-',
+        hasRc ? `${s.mainSpecText} / ${s.secondarySpecText}` : '-',
         formatNum(s.totalPcVolumeAll, 3),
         formatNum(s.totalRcVolumeAll, 3),
         formatNum(s.totalSteelVolumeM3All, 5),
@@ -63,9 +67,7 @@ export function SavedSchedule({ entries, onLoadEntry, onDeleteEntry, onClearAll 
     });
 
     rows.push([
-      'الإجمالي الكلي',
-      '-',
-      totals.count,
+      'الإجمالي الكلي', '-', '-', totals.count,
       '-', '-', '-', '-', '-', '-', '-',
       formatNum(totals.pcVol, 3),
       formatNum(totals.rcVol, 3),
@@ -89,10 +91,7 @@ export function SavedSchedule({ entries, onLoadEntry, onDeleteEntry, onClearAll 
   };
 
   return (
-    <section
-      id="schedule-section"
-      className="bg-white border border-slate-200 rounded-lg overflow-hidden print-break-inside-avoid"
-    >
+    <section id="schedule-section" className="bg-white border border-slate-200 rounded-lg overflow-hidden print-break-inside-avoid">
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-b border-slate-200 bg-[#F8FAFC]">
         <div className="flex items-center gap-2.5">
           <h2 className="text-sm font-bold text-slate-900">جدول حصر القواعد المحفوظة</h2>
@@ -103,19 +102,11 @@ export function SavedSchedule({ entries, onLoadEntry, onDeleteEntry, onClearAll 
 
         {entries.length > 0 && (
           <div className="flex items-center gap-2 no-print">
-            <button
-              type="button"
-              onClick={handleExportCsv}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
+            <button type="button" onClick={handleExportCsv} className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer">
               <Download className="w-3.5 h-3.5" />
               تصدير جدول Excel (CSV)
             </button>
-            <button
-              type="button"
-              onClick={onClearAll}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-rose-700 bg-white border border-rose-200 rounded-md hover:bg-rose-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
+            <button type="button" onClick={onClearAll} className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-rose-700 bg-white border border-rose-200 rounded-md hover:bg-rose-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer">
               <Trash2 className="w-3.5 h-3.5" />
               مسح الكل
             </button>
@@ -125,7 +116,7 @@ export function SavedSchedule({ entries, onLoadEntry, onDeleteEntry, onClearAll 
 
       {entries.length === 0 ? (
         <div className="px-6 py-8 text-center text-xs text-slate-500">
-          اضغط «إضافة للحصر» من الشريط العلوي لتسجيل نماذج القواعد وحساب إجماليات الخرسانة والحديد للمشروع بالكامل.
+          اضغط «إضافة للحصر» من الشريط العلوي لتسجيل نماذج القواعد (عادية فقط أو عادية + مسلحة أو مع عمود) وتجميع الإجماليات.
         </div>
       ) : (
         <div className="overflow-x-auto">
@@ -133,11 +124,11 @@ export function SavedSchedule({ entries, onLoadEntry, onDeleteEntry, onClearAll 
             <thead>
               <tr className="border-b border-slate-200 text-xs text-slate-500 bg-slate-50/70">
                 <th className="py-2.5 px-4 font-semibold">الرمز</th>
+                <th className="py-2.5 px-3 font-semibold">العناصر</th>
                 <th className="py-2.5 px-3 font-semibold">الكود</th>
                 <th className="py-2.5 px-3 font-semibold">العدد</th>
-                <th className="py-2.5 px-3 font-semibold">العادية / النظافة</th>
-                <th className="py-2.5 px-3 font-semibold">المسلحة RC</th>
-                <th className="py-2.5 px-3 font-semibold">التسليح</th>
+                <th className="py-2.5 px-3 font-semibold">العادية</th>
+                <th className="py-2.5 px-3 font-semibold">المسلحة</th>
                 <th className="py-2.5 px-3 font-semibold">عادية (م³)</th>
                 <th className="py-2.5 px-3 font-semibold">مسلحة (م³)</th>
                 <th className="py-2.5 px-3 font-semibold">حديد (كجم)</th>
@@ -148,39 +139,30 @@ export function SavedSchedule({ entries, onLoadEntry, onDeleteEntry, onClearAll 
               {entries.map((entry) => {
                 const s = entry.summary;
                 const codeLabel = DESIGN_CODES[s.designCode || 'ECP203'].shortName;
+                const hasPc = s.pcArea > 0;
+                const hasRc = s.rcArea > 0;
                 return (
                   <tr key={entry.id} className="hover:bg-slate-50/60 transition-colors">
                     <td className="py-3 px-4 font-bold text-slate-900 whitespace-nowrap">{s.name}</td>
+                    <td className="py-3 px-3 text-xs text-slate-600 whitespace-nowrap">{s.elementsText || 'عادية + مسلحة + عمود'}</td>
                     <td className="py-3 px-3 font-mono text-xs text-slate-600 whitespace-nowrap" dir="ltr">{codeLabel}</td>
                     <td className="py-3 px-3 font-mono tabular-nums text-slate-700" dir="ltr">{s.quantity}</td>
                     <td className="py-3 px-3 font-mono tabular-nums text-xs text-slate-700 whitespace-nowrap" dir="ltr">
-                      {`${formatNum(s.pcLength, 2)}×${formatNum(s.pcWidth, 2)}×${formatNum(s.pcThickness, 2)}`}
+                      {hasPc ? `${formatNum(s.pcLength, 2)}×${formatNum(s.pcWidth, 2)}×${formatNum(s.pcThickness, 2)}` : '—'}
                     </td>
                     <td className="py-3 px-3 font-mono tabular-nums text-xs text-[#1D4ED8] whitespace-nowrap" dir="ltr">
-                      {`${formatNum(s.rcLength, 2)}×${formatNum(s.rcWidth, 2)}×${formatNum(s.rcThickness, 2)}`}
-                    </td>
-                    <td className="py-3 px-3 font-mono tabular-nums text-xs text-slate-600 whitespace-nowrap" dir="ltr">
-                      {`${s.mainSpecText} / ${s.secondarySpecText}`}
+                      {hasRc ? `${formatNum(s.rcLength, 2)}×${formatNum(s.rcWidth, 2)}×${formatNum(s.rcThickness, 2)}` : '—'}
                     </td>
                     <td className="py-3 px-3 font-mono tabular-nums text-slate-800" dir="ltr">{formatNum(s.totalPcVolumeAll, 3)}</td>
                     <td className="py-3 px-3 font-mono tabular-nums text-[#1D4ED8] font-medium" dir="ltr">{formatNum(s.totalRcVolumeAll, 3)}</td>
                     <td className="py-3 px-3 font-mono tabular-nums text-[#B45309] font-semibold" dir="ltr">{formatNum(s.totalSteelWeightKgAll, 1)}</td>
                     <td className="py-3 px-4 no-print">
                       <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => onLoadEntry(entry)}
-                          className="inline-flex items-center gap-1 text-xs font-medium text-[#1D4ED8] hover:text-[#1E40AF] cursor-pointer whitespace-nowrap"
-                        >
+                        <button type="button" onClick={() => onLoadEntry(entry)} className="inline-flex items-center gap-1 text-xs font-medium text-[#1D4ED8] hover:text-[#1E40AF] cursor-pointer whitespace-nowrap">
                           عرض
                           <ArrowUpRight className="w-3.5 h-3.5" />
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => onDeleteEntry(entry.id)}
-                          className="text-slate-400 hover:text-rose-600 transition-colors cursor-pointer"
-                          aria-label={`حذف ${s.name}`}
-                        >
+                        <button type="button" onClick={() => onDeleteEntry(entry.id)} className="text-slate-400 hover:text-rose-600 transition-colors cursor-pointer" aria-label={`حذف ${s.name}`}>
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </div>
@@ -191,12 +173,10 @@ export function SavedSchedule({ entries, onLoadEntry, onDeleteEntry, onClearAll 
             </tbody>
             <tfoot>
               <tr className="bg-slate-50 border-t border-slate-200 font-semibold text-slate-900">
-                <td className="py-3 px-4" colSpan={2}>الإجمالي الكلي</td>
+                <td className="py-3 px-4" colSpan={3}>الإجمالي الكلي</td>
                 <td className="py-3 px-3 font-mono tabular-nums" dir="ltr">{totals.count}</td>
-                <td className="py-3 px-3 text-xs text-slate-500" colSpan={3}>
-                  حجم الحديد الكلي: <span className="font-mono text-slate-800" dir="ltr">{`${formatNum(totals.steelVolM3, 4)} m³`}</span>
-                  {' · '}
-                  <span className="font-mono text-slate-800" dir="ltr">{`${formatNum(totals.steelKg / 1000, 3)} ton`}</span>
+                <td className="py-3 px-3 text-xs text-slate-500" colSpan={2}>
+                  حجم الحديد: <span className="font-mono text-slate-800" dir="ltr">{`${formatNum(totals.steelVolM3, 4)} m³`}</span>
                 </td>
                 <td className="py-3 px-3 font-mono tabular-nums" dir="ltr">{formatNum(totals.pcVol, 3)}</td>
                 <td className="py-3 px-3 font-mono tabular-nums text-[#1D4ED8]" dir="ltr">{formatNum(totals.rcVol, 3)}</td>

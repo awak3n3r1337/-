@@ -21,6 +21,11 @@ export interface FootingInput {
   quantity: number;
   mode: CalculationMode;
 
+  // Construction element toggles
+  includePc: boolean;
+  includeRc: boolean;
+  includeColumn: boolean;
+
   // Design mode inputs
   columnLoad: number;
   loadType: LoadType;
@@ -83,6 +88,11 @@ export interface FootingResult {
   designCode: DesignCodeId;
   loadFactorUsed: number;
 
+  // Effective construction elements included
+  hasPc: boolean;
+  hasRc: boolean;
+  hasColumn: boolean;
+
   // Effective geometry (resolved from mode)
   pcLength: number;
   pcWidth: number;
@@ -144,6 +154,7 @@ export interface SavedFootingEntry {
   input: FootingInput;
   summary: {
     designCode?: DesignCodeId;
+    elementsText?: string;
     name: string;
     quantity: number;
     pcLength: number;
